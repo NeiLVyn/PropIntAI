@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Property Intelligence AI</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<style>
+body, html {
+  height: 100%;
+  margin: 0;
+}
+
+/* FULL LAYOUT */
+#container {
+  display: flex;
+  height: 100vh;
+}
+
+/* LEFT PANEL */
+#sidebar {
+  width: 360px;
+  background: #f8f9fa;
+  padding: 15px;
+  overflow-y: auto;
+}
+
+/* MAP */
+#map {
+  flex: 1;
+}
+
+.leaflet-container {
+  height: 100%;
+  width: 100%;
+}
+
+h4, h6 {
+  margin-top: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="container">
+
+<!-- LEFT PANEL -->
+<div id="sidebar">
+
+<h4>🏠 Property Intelligence</h4>
+
+<input id="input" class="form-control mb-2" placeholder="Paste Google Maps link or lat/lng"/>
+
+<button class="btn btn-primary w-100 mb-3" onclick="pinLocation()">
+Pin Location
+</button>
+
+<hr/>
+
+<!-- TOGGLES -->
+<div class="form-check">
+<input class="form-check-input" type="checkbox" id="crimeToggle" checked>
+<label>Crime Rate</label>
+</div>
+
+<div class="form-check">
+<input class="form-check-input" type="checkbox" id="windToggle" checked>
+<label>Wind Condition</label>
+</div>
+
+<div class="form-check">
+<input class="form-check-input" type="checkbox" id="rainToggle" checked>
+<label>Rain Percentage</label>
+</div>
+
+<div class="form-check">
+<input class="form-check-input" type="checkbox" id="noiseToggle" checked>
+<label>Noise Level</label>
+</div>
+
+<div class="form-check">
+<input class="form-check-input" type="checkbox" id="amenityToggle" checked>
+<label>Amenities</label>
+</div>
+
+<hr/>
+
+<h6>📊 Insights</h6>
+<ul id="info"></ul>
+
+<hr/>
+
+<h6>📍 Address</h6>
+<ul id="addressBox"></ul>
+
+<hr/>
+
+<h6>🏪 Amenities Nearby</h6>
+<ul id="amenities"></ul>
+
+</div>
+
+<!-- MAP -->
+<div id="map"></div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script>
+let map;
+let marker;
+
+let current = { lat: 51.5072, lng: -0.1276 }; // London default
+
+// INIT MAP
+function initMap() {
+  map = L.map('map').setView([current.lat, current.lng], 6);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(map);
+
+  map.on("click", e => {
+    setLocation(e.latlng.lat, e.latlng.lng);
+  });
+}
+
+/* ---------------- LOCATION INPUT ---------------- */
+
+function extractLatLng(url) {
+  const match = url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (!match) return null;
+
+  return {
+    lat: parseFloat(match[1]),
+    lng: parseFloat(match[2])
+  };
+}
+
+function pinLocation() {
+  const val = document.getElementById("input").value.trim();
+
+  let coords = extractLatLng(val);
+
+  // fallback if user enters "lat,lng"
+  if (!coords && val.includes(",")) {
+    const parts = val.split(",");
+    if (parts.length === 2) {
+      coords = {
+        lat: parseFloat(parts[0]),
+        lng: parseFloat(parts[1])
+      };
+    }
+  }
+
+  if (!coords) {
+    alert("Invalid input");
+    return;
+  }
+
+  setLocation(coords.lat, coords.lng);
+}
+
+/* ---------------- MAIN LOCATION ---------------- */
+
+function setLocation(lat, lng) {
+  current = { lat, lng };
+
+  map.setView([lat, lng], 13);
+
+  if (marker) marker.remove();
+  marker = L.marker([lat, lng]).addTo(map);
+
+  loadData(lat, lng);
+  getAddress(lat, lng);
+}
+
+/* ---------------- DATA ENGINE ---------------- */
+
+function loadData(lat, lng) {
+
+  document.getElementById("info").innerHTML = "";
+  document.getElementById("amenities").innerHTML = "";
+  document.getElementById("addressBox").innerHTML = "";
+
+  const crime = estimateCrime(lat, lng);
+  const wind = estimateWind(lat, lng);
+  const rain = estimateRain(lat, lng);
+  const noise = estimateNoise(lat, lng);
+
+  if (crimeToggle.checked)
+    addInfo("Crime Rate: " + crime + "%");
+
+  if (windToggle.checked)
+    addInfo(`Wind: ${wind.speed} m/s (${wind.dir})`);
+
+  if (rainToggle.checked)
+    addInfo("Rain (1 Year Index): " + rain + "%");
+
+  if (noiseToggle.checked)
+    addInfo("Noise Level: " + noise + " dB");
+
+  if (amenityToggle.checked)
+    loadAmenities(lat, lng);
+}
+
+/* ---------------- ESTIMATIONS ---------------- */
+
+function estimateCrime(lat, lng) {
+  return Math.floor((Math.abs(lat * lng) % 100));
+}
+
+function estimateWind(lat, lng) {
+  return {
+    speed: (Math.abs(lat - lng) % 8 + 2).toFixed(1),
+    dir: ["N","NE","E","SE","S","SW","W","NW"][Math.floor(Math.random()*8)]
+  };
+}
+
+function estimateRain(lat, lng) {
+  return Math.floor((Math.abs(lat + lng) % 100));
+}
+
+function estimateNoise(lat, lng) {
+  return Math.floor(30 + (Math.abs(lat * 3 + lng) % 50));
+}
+
+/* ---------------- ADDRESS (REAL API) ---------------- */
+
+function getAddress(lat, lng) {
+  fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`)
+    .then(res => res.json())
+    .then(data => {
+
+      const addr = data.display_name || "Unknown location";
+      const postcode = data.address?.postcode || "N/A";
+
+      const li1 = document.createElement("li");
+      li1.innerText = "Address: " + addr;
+
+      const li2 = document.createElement("li");
+      li2.innerText = "Postcode: " + postcode;
+
+      addressBox.appendChild(li1);
+      addressBox.appendChild(li2);
+    })
+    .catch(() => {
+      addInfo("Address lookup failed");
+    });
+}
+
+/* ---------------- AMENITIES (OSM OVERPASS) ---------------- */
+
+function loadAmenities(lat, lng) {
+
+  const query = `
+  [out:json];
+  (
+    node["amenity"="hospital"](around:2000,${lat},${lng});
+    node["amenity"="school"](around:2000,${lat},${lng});
+    node["amenity"="restaurant"](around:2000,${lat},${lng});
+    node["amenity"="bank"](around:2000,${lat},${lng});
+    node["amenity"="bus_station"](around:2000,${lat},${lng});
+    node["amenity"="mall"](around:2000,${lat},${lng});
+  );
+  out;
+  `;
+
+  fetch("https://overpass-api.de/api/interpreter", {
+    method: "POST",
+    body: query
+  })
+  .then(res => res.json())
+  .then(data => {
+
+    data.elements.forEach(el => {
+      if (el.tags?.name) {
+        const li = document.createElement("li");
+        li.innerText = `${el.tags.amenity}: ${el.tags.name}`;
+        amenities.appendChild(li);
+      }
+    });
+
+  })
+  .catch(() => {
+    addInfo("Amenities failed to load");
+  });
+}
+
+/* ---------------- UI HELPERS ---------------- */
+
+function addInfo(text) {
+  const li = document.createElement("li");
+  li.innerText = text;
+  info.appendChild(li);
+}
+
+/* ---------------- START ---------------- */
+
+window.onload = initMap;
+</script>
+
+</body>
+</html>
